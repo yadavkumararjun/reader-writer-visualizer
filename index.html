@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reader–Writer Problem Visualizer</title>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet" />
+  <style>
+    /* ─── CSS VARIABLES ──────────────────────────────────────────────── */
+    :root {
+      --bg:         #080c14;
+      --surface:    #0d1422;
+      --panel:      #111827;
+      --border:     #1e2d45;
+      --blue:       #3b82f6;
+      --blue-dim:   #1d4ed8;
+      --blue-glow:  #60a5fa;
+      --red:        #ef4444;
+      --red-dim:    #b91c1c;
+      --red-glow:   #f87171;
+      --green:      #22c55e;
+      --amber:      #f59e0b;
+      --text:       #cbd5e1;
+      --text-muted: #475569;
+      --mono:       'Share Tech Mono', monospace;
+      --display:    'Orbitron', sans-serif;
+      --radius:     8px;
+      --transition: 0.35s cubic-bezier(.4,0,.2,1);
+    }
+
+    /* ─── RESET & BASE ───────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 14px; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      min-height: 100vh;
+      overflow-x: hidden;
+      background-image:
+        radial-gradient(ellipse at 20% 50%, rgba(59,130,246,.05) 0%, transparent 60%),
+        radial-gradient(ellipse at 80% 20%, rgba(239,68,68,.04) 0%, transparent 50%);
+    }
+
+    /* ─── SCANLINE OVERLAY ───────────────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,.05) 2px,
+        rgba(0,0,0,.05) 4px
+      );
+    }
+
+    /* ─── LAYOUT ─────────────────────────────────────────────────────── */
+    #app { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; padding: 20px 16px; }
+
+    /* ─── HEADER ─────────────────────────────────────────────────────── */
+    header {
+      text-align: center; margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 20px;
+    }
+    .logo {
+      font-family: var(--display);
+      font-size: clamp(1.2rem, 4vw, 2rem);
+      font-weight: 900;
+      letter-spacing: .12em;
+      background: linear-gradient(135deg, var(--blue-glow), #a78bfa, var(--red-glow));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+      text-transform: uppercase;
+    }
+    .tagline { color: var(--text-muted); font-size: .78rem; letter-spacing: .18em; margin-top: 4px; }
+
+    /* ─── CONTROLS BAR ───────────────────────────────────────────────── */
+    #controls {
+      display: flex; flex-wrap: wrap; gap: 10px;
+      align-items: center; justify-content: center;
+      margin-bottom: 20px;
+    }
+
+    .btn {
+      font-family: var(--display);
+      font-size: .68rem; font-weight: 700;
+      letter-spacing: .12em; text-transform: uppercase;
+      padding: 9px 18px; border-radius: var(--radius);
+      border: 1px solid transparent; cursor: pointer;
+      transition: var(--transition); position: relative; overflow: hidden;
+    }
+    .btn::after {
+      content: '';
+      position: absolute; inset: 0;
+      background: rgba(255,255,255,.08);
+      opacity: 0; transition: opacity .2s;
+    }
+    .btn:hover::after { opacity: 1; }
+    .btn:active { transform: scale(.97); }
+
+    .btn-reader { background: rgba(59,130,246,.15); color: var(--blue-glow); border-color: var(--blue-dim); }
+    .btn-reader:hover { background: rgba(59,130,246,.3); box-shadow: 0 0 14px rgba(59,130,246,.4); }
+    .btn-writer { background: rgba(239,68,68,.15); color: var(--red-glow); border-color: var(--red-dim); }
+    .btn-writer:hover { background: rgba(239,68,68,.3); box-shadow: 0 0 14px rgba(239,68,68,.4); }
+    .btn-start { background: rgba(34,197,94,.15); color: #4ade80; border-color: #15803d; }
+    .btn-start:hover { background: rgba(34,197,94,.3); box-shadow: 0 0 14px rgba(34,197,94,.4); }
+    .btn-pause { background: rgba(245,158,11,.15); color: #fbbf24; border-color: #b45309; }
+    .btn-pause:hover { background: rgba(245,158,11,.3); box-shadow: 0 0 14px rgba(245,158,11,.4); }
+    .btn-reset { background: rgba(100,116,139,.15); color: #94a3b8; border-color: #334155; }
+    .btn-reset:hover { background: rgba(100,116,139,.3); box-shadow: 0 0 14px rgba(100,116,139,.2); }
+
+    select, .speed-wrap {
+      background: var(--panel); border: 1px solid var(--border);
+      color: var(--text); font-family: var(--mono); font-size: .8rem;
+      padding: 8px 12px; border-radius: var(--radius); cursor: pointer;
+    }
+    select:focus { outline: 1px solid var(--blue); }
+
+    .speed-wrap { display: flex; align-items: center; gap: 8px; }
+    .speed-wrap label { color: var(--text-muted); font-size: .72rem; white-space: nowrap; }
+    input[type="range"] {
+  -webkit-appearance: none; /* for Chrome, Safari, Edge */
+  appearance: none;         /* standard property */
+}
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 14px; height: 14px;
+      border-radius: 50%; background: var(--blue); cursor: pointer;
+      box-shadow: 0 0 8px var(--blue);
+    }
+
+    /* ─── STATS ROW ──────────────────────────────────────────────────── */
+    #stats {
+      display: flex; flex-wrap: wrap; gap: 10px; justify-content: center;
+      margin-bottom: 20px;
+    }
+    .stat-card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 10px 20px; text-align: center; min-width: 130px;
+    }
+    .stat-label { color: var(--text-muted); font-size: .65rem; letter-spacing: .14em; text-transform: uppercase; }
+    .stat-value {
+      font-family: var(--display); font-size: 1.4rem; font-weight: 700; margin-top: 2px;
+    }
+    .stat-blue { color: var(--blue-glow); }
+    .stat-red  { color: var(--red-glow); }
+    .stat-amber{ color: var(--amber); }
+    .stat-green{ color: var(--green); }
+
+    /* ─── MAIN GRID ──────────────────────────────────────────────────── */
+    #main-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto auto;
+      gap: 14px;
+    }
+
+    /* ─── STAGE PANELS ───────────────────────────────────────────────── */
+    .stage {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px; min-height: 110px;
+    }
+    .stage-title {
+      font-family: var(--display); font-size: .6rem; letter-spacing: .2em;
+      text-transform: uppercase; margin-bottom: 10px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .stage-title .dot { width: 6px; height: 6px; border-radius: 50%; }
+    .dot-blue { background: var(--blue-glow); box-shadow: 0 0 6px var(--blue); }
+    .dot-red  { background: var(--red-glow);  box-shadow: 0 0 6px var(--red); }
+    .dot-amber{ background: var(--amber);     box-shadow: 0 0 6px var(--amber); }
+    .dot-green{ background: var(--green);     box-shadow: 0 0 6px var(--green); }
+
+    .process-row { display: flex; flex-wrap: wrap; gap: 8px; min-height: 50px; }
+
+    /* ─── PROCESS CHIP ───────────────────────────────────────────────── */
+    .chip {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; width: 62px; height: 62px;
+      border-radius: 10px; font-family: var(--display); font-weight: 700;
+      font-size: .58rem; text-align: center; position: relative;
+      transition: var(--transition); cursor: default;
+      border: 1.5px solid transparent;
+    }
+    .chip .chip-id { font-size: .75rem; letter-spacing: .04em; }
+    .chip .chip-status {
+      font-family: var(--mono); font-size: .5rem; letter-spacing: .08em;
+      opacity: .8; margin-top: 2px; text-transform: uppercase;
+    }
+
+    /* Reader chip */
+    .chip-reader {
+      background: rgba(59,130,246,.12); color: var(--blue-glow);
+      border-color: rgba(59,130,246,.35);
+    }
+    /* Writer chip */
+    .chip-writer {
+      background: rgba(239,68,68,.12); color: var(--red-glow);
+      border-color: rgba(239,68,68,.35);
+    }
+
+    /* Active glow states */
+    .chip-reader.active {
+      background: rgba(59,130,246,.28); border-color: var(--blue-glow);
+      box-shadow: 0 0 18px rgba(59,130,246,.6), inset 0 0 14px rgba(59,130,246,.15);
+      animation: pulseBlue 1.4s ease-in-out infinite;
+    }
+    .chip-writer.active {
+      background: rgba(239,68,68,.28); border-color: var(--red-glow);
+      box-shadow: 0 0 18px rgba(239,68,68,.6), inset 0 0 14px rgba(239,68,68,.15);
+      animation: pulseRed 1.4s ease-in-out infinite;
+    }
+    .chip.waiting {
+      opacity: .7;
+      animation: blink .9s step-end infinite;
+    }
+
+    @keyframes pulseBlue {
+      0%,100% { box-shadow: 0 0 14px rgba(59,130,246,.5), inset 0 0 10px rgba(59,130,246,.12); }
+      50%      { box-shadow: 0 0 28px rgba(59,130,246,.9), inset 0 0 20px rgba(59,130,246,.3); }
+    }
+    @keyframes pulseRed {
+      0%,100% { box-shadow: 0 0 14px rgba(239,68,68,.5), inset 0 0 10px rgba(239,68,68,.12); }
+      50%      { box-shadow: 0 0 28px rgba(239,68,68,.9), inset 0 0 20px rgba(239,68,68,.3); }
+    }
+    @keyframes blink { 0%,100%{opacity:.7} 50%{opacity:.4} }
+
+    /* Slide-in animation */
+    @keyframes slideIn {
+      from { transform: scale(0.6) translateY(10px); opacity: 0; }
+      to   { transform: scale(1) translateY(0);     opacity: 1; }
+    }
+    .chip { animation: slideIn .3s ease forwards; }
+
+    /* ─── RESOURCE BOX ───────────────────────────────────────────────── */
+    #resource-section {
+      grid-column: 1 / -1;
+      display: flex; gap: 14px; align-items: stretch; flex-wrap: wrap;
+    }
+
+    #resource-box {
+      flex: 1; min-width: 260px;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; position: relative; overflow: hidden; transition: var(--transition);
+    }
+    #resource-box::before {
+      content: '';
+      position: absolute; inset: 0; opacity: 0; transition: opacity .4s;
+      border-radius: inherit;
+    }
+    #resource-box.reading::before  { background: radial-gradient(ellipse at center, rgba(59,130,246,.12) 0%, transparent 70%); opacity: 1; }
+    #resource-box.writing::before  { background: radial-gradient(ellipse at center, rgba(239,68,68,.15) 0%, transparent 70%); opacity: 1; }
+    #resource-box.idle::before     { opacity: 0; }
+
+    #resource-box.reading { border-color: rgba(59,130,246,.5); }
+    #resource-box.writing { border-color: rgba(239,68,68,.5); animation: borderPulseRed 1s ease-in-out infinite; }
+
+    @keyframes borderPulseRed {
+      0%,100% { border-color: rgba(239,68,68,.5); }
+      50%      { border-color: rgba(239,68,68,1); }
+    }
+
+    .db-icon {
+      width: 72px; height: 72px; margin-bottom: 12px;
+      position: relative; transition: var(--transition);
+    }
+    .db-icon svg { width: 100%; height: 100%; }
+    .db-icon.reading svg path { stroke: var(--blue-glow); filter: drop-shadow(0 0 6px var(--blue)); }
+    .db-icon.writing svg path { stroke: var(--red-glow);  filter: drop-shadow(0 0 8px var(--red)); animation: rotateCog 2s linear infinite; }
+    .db-icon svg path { stroke: var(--text-muted); fill: none; stroke-width: 2; stroke-linecap: round; transition: stroke .4s; }
+    @keyframes rotateCog { from{transform: rotate(0deg) } to{transform: rotate(360deg) } }
+
+    #resource-label {
+      font-family: var(--display); font-size: .65rem; letter-spacing: .2em;
+      text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px;
+    }
+    #resource-status {
+      font-family: var(--display); font-size: 1rem; font-weight: 700;
+    }
+    #resource-status.reading { color: var(--blue-glow); }
+    #resource-status.writing { color: var(--red-glow); }
+    #resource-status.idle    { color: var(--text-muted); }
+
+    #semaphore-panel {
+      display: flex; flex-direction: column; gap: 10px; justify-content: center;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px; min-width: 200px;
+    }
+    .sem-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .sem-name { color: var(--text-muted); font-size: .7rem; letter-spacing: .1em; }
+    .sem-val {
+      font-family: var(--display); font-weight: 700; font-size: .9rem;
+      padding: 3px 10px; border-radius: 4px; min-width: 36px; text-align: center;
+    }
+    .sem-locked   { background: rgba(239,68,68,.2);  color: var(--red-glow);   border: 1px solid rgba(239,68,68,.4); }
+    .sem-unlocked { background: rgba(34,197,94,.15); color: #4ade80;            border: 1px solid rgba(34,197,94,.4); }
+    .sem-count    { background: rgba(59,130,246,.15); color: var(--blue-glow); border: 1px solid rgba(59,130,246,.4); }
+
+    /* ─── BOTTOM ROW ─────────────────────────────────────────────────── */
+    #bottom-row {
+      grid-column: 1 / -1;
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    /* ─── EXPLANATION PANEL ──────────────────────────────────────────── */
+    #explain-panel {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px; overflow: hidden;
+    }
+    .panel-header {
+      font-family: var(--display); font-size: .6rem; letter-spacing: .2em;
+      text-transform: uppercase; color: var(--text-muted); margin-bottom: 10px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    #explain-text {
+      font-size: .75rem; line-height: 1.7; color: var(--text);
+      transition: opacity .3s;
+    }
+    #explain-text .highlight-b { color: var(--blue-glow); font-weight: bold; }
+    #explain-text .highlight-r { color: var(--red-glow);  font-weight: bold; }
+    #explain-text .highlight-g { color: var(--green);     font-weight: bold; }
+    #explain-text .highlight-a { color: var(--amber);     font-weight: bold; }
+
+    /* ─── LOG PANEL ──────────────────────────────────────────────────── */
+    #log-panel {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column;
+    }
+    #log-list {
+      flex: 1; overflow-y: auto; max-height: 200px;
+      scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+    }
+    .log-entry {
+      font-size: .7rem; padding: 3px 0; border-bottom: 1px solid rgba(30,45,69,.5);
+      display: flex; gap: 8px; align-items: baseline;
+      animation: fadeIn .25s ease;
+    }
+    @keyframes fadeIn { from{opacity:0; transform:translateY(-4px)} to{opacity:1; transform:translateY(0)} }
+    .log-time { color: var(--text-muted); font-size: .62rem; white-space: nowrap; }
+    .log-msg  { color: var(--text); }
+    .log-reader { color: var(--blue-glow); }
+    .log-writer { color: var(--red-glow);  }
+    .log-system { color: var(--amber);     }
+
+    /* ─── RESPONSIVE ─────────────────────────────────────────────────── */
+    @media (max-width: 640px) {
+      #main-grid { grid-template-columns: 1fr; }
+      #bottom-row { grid-template-columns: 1fr; }
+      #resource-section { flex-direction: column; }
+      .logo { font-size: 1.1rem; }
+    }
+
+    /* ─── BADGE ──────────────────────────────────────────────────────── */
+    .mode-badge {
+      display: inline-block; padding: 2px 10px; border-radius: 20px;
+      font-family: var(--display); font-size: .58rem; font-weight: 700;
+      letter-spacing: .12em; text-transform: uppercase; margin-left: 8px;
+    }
+    .badge-reader { background: rgba(59,130,246,.2); color: var(--blue-glow); }
+    .badge-writer { background: rgba(239,68,68,.2);  color: var(--red-glow); }
+    .badge-fair   { background: rgba(34,197,94,.2);  color: #4ade80; }
+
+    /* ─── QUEUE INDICATOR ────────────────────────────────────────────── */
+    .queue-label {
+      font-size: .6rem; color: var(--text-muted); letter-spacing: .12em;
+      text-transform: uppercase; margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">Reader–Writer Problem</div>
+    <div class="tagline">OS Synchronization Visualizer &nbsp;·&nbsp; Semaphore Simulation</div>
+  </header>
+
+  <!-- CONTROLS -->
+  <div id="controls">
+    <button class="btn btn-reader" onclick="addProcess('reader')">+ Add Reader</button>
+    <button class="btn btn-writer" onclick="addProcess('writer')">+ Add Writer</button>
+    <button class="btn btn-start"  id="btn-start"  onclick="startSim()">▶ Start</button>
+    <button class="btn btn-pause"  id="btn-pause"  onclick="togglePause()" style="display:none">⏸ Pause</button>
+    <button class="btn btn-reset"  onclick="resetSim()">↺ Reset</button>
+    <select id="mode-select" onchange="changeMode()">
+      <option value="reader">Reader Priority</option>
+      <option value="writer">Writer Priority</option>
+      <option value="fair"  >Fair (FIFO)</option>
+    </select>
+    <div class="speed-wrap">
+      <label>Speed</label>
+      <input type="range" id="speed" min="1" max="5" value="2" oninput="updateSpeed(this.value)">
+      <span id="speed-val" style="color:var(--blue-glow);font-size:.72rem;">2×</span>
+    </div>
+  </div>
+
+  <!-- STATS -->
+  <div id="stats">
+    <div class="stat-card">
+      <div class="stat-label">Active Readers</div>
+      <div class="stat-value stat-blue" id="s-reading">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Active Writers</div>
+      <div class="stat-value stat-red" id="s-writing">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Waiting Readers</div>
+      <div class="stat-value stat-amber" id="s-wait-r">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Waiting Writers</div>
+      <div class="stat-value stat-amber" id="s-wait-w">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Total Completed</div>
+      <div class="stat-value stat-green" id="s-done">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Mode</div>
+      <div class="stat-value" id="s-mode" style="font-size:.8rem;">Reader Priority</div>
+    </div>
+  </div>
+
+  <!-- MAIN GRID -->
+  <div id="main-grid">
+
+    <!-- READERS waiting -->
+    <div class="stage">
+      <div class="stage-title">
+        <span class="dot dot-blue"></span>
+        Readers — Queue
+      </div>
+      <div class="process-row" id="reader-queue"></div>
+    </div>
+
+    <!-- WRITERS waiting -->
+    <div class="stage">
+      <div class="stage-title">
+        <span class="dot dot-red"></span>
+        Writers — Queue
+      </div>
+      <div class="process-row" id="writer-queue"></div>
+    </div>
+
+    <!-- RESOURCE + SEMAPHORES -->
+    <div id="resource-section">
+      <div id="resource-box" class="idle">
+        <div class="db-icon" id="db-icon">
+          <!-- Database / file SVG icon -->
+          <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+            <path d="M32 12 C18 12 8 17 8 23 C8 29 18 34 32 34 C46 34 56 29 56 23 C56 17 46 12 32 12Z" />
+            <path d="M8 23 L8 41 C8 47 18 52 32 52 C46 52 56 47 56 41 L56 23" />
+            <path d="M8 32 C8 38 18 43 32 43 C46 43 56 38 56 32" />
+          </svg>
+        </div>
+        <div id="resource-label">Shared Resource</div>
+        <div id="resource-status" class="idle">IDLE</div>
+        <div class="process-row" id="active-processes" style="margin-top:12px;justify-content:center;"></div>
+      </div>
+
+      <!-- SEMAPHORE PANEL -->
+      <div id="semaphore-panel">
+        <div class="panel-header"><span class="dot dot-amber"></span>Semaphore State</div>
+        <div class="sem-row">
+          <span class="sem-name">mutex</span>
+          <span class="sem-val sem-unlocked" id="sem-mutex">1</span>
+        </div>
+        <div class="sem-row">
+          <span class="sem-name">wrt (write)</span>
+          <span class="sem-val sem-unlocked" id="sem-wrt">1</span>
+        </div>
+        <div class="sem-row">
+          <span class="sem-name">readCount</span>
+          <span class="sem-val sem-count" id="sem-rc">0</span>
+        </div>
+        <div class="sem-row">
+          <span class="sem-name">writeCount</span>
+          <span class="sem-val sem-count" id="sem-wc">0</span>
+        </div>
+        <div class="sem-row">
+          <span class="sem-name">Queue Len</span>
+          <span class="sem-val sem-count" id="sem-ql">0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTTOM: Explanation + Log -->
+    <div id="bottom-row">
+      <div id="explain-panel">
+        <div class="panel-header"><span class="dot dot-green"></span>Step-by-Step Explanation</div>
+        <div id="explain-text">
+          Press <span class="highlight-g">Start</span> to begin the simulation.<br>
+          Add <span class="highlight-b">Readers</span> and <span class="highlight-r">Writers</span>, then watch how the semaphore synchronization controls access to the shared resource.
+        </div>
+      </div>
+      <div id="log-panel">
+        <div class="panel-header"><span class="dot dot-amber"></span>Event Log</div>
+        <div id="log-list"></div>
+      </div>
+    </div>
+
+  </div><!-- /main-grid -->
+</div><!-- /app -->
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════════
+   READER-WRITER PROBLEM SIMULATION
+   Implements semaphore-based synchronization for all three modes:
+     - Reader Priority  (classical first readers-writers)
+     - Writer Priority  (second readers-writers)
+     - Fair / FIFO      (queue-based turn-taking)
+   ═══════════════════════════════════════════════════════════════════════ */
+
+'use strict';
+
+/* ── SEMAPHORE STATE ──────────────────────────────────────────────────── */
+const state = {
+  mutex:      1,   // protects readCount
+  wrt:        1,   // controls write access (0 = locked by writer)
+  readMutex:  1,   // for writer-priority: protects writeCount
+  queue:      1,   // for fair mode: overall entry semaphore
+  readCount:  0,   // # readers currently reading
+  writeCount: 0,   // # writers waiting or writing (writer-priority mode)
+};
+
+/* ── SIMULATION STATE ─────────────────────────────────────────────────── */
+let processes     = [];  // { id, type, status:'idle'|'waiting'|'active'|'done', elem }
+let pidCounter    = 0;
+let running       = false;
+let paused        = false;
+let tickInterval  = null;
+let mode          = 'reader';  // 'reader' | 'writer' | 'fair'
+let speedMs       = 1400;      // ms per "step" (inversely proportional to speed slider)
+let completed     = 0;
+let fifoQueue     = [];        // for fair mode: ordered arrival queue
+let tickCount     = 0;
+
+/* ── UI HELPERS ───────────────────────────────────────────────────────── */
+const qs  = id => document.getElementById(id);
+const dom = {
+  rQueue  : qs('reader-queue'),
+  wQueue  : qs('writer-queue'),
+  active  : qs('active-processes'),
+  resBox  : qs('resource-box'),
+  resIcon : qs('db-icon'),
+  resStatus: qs('resource-status'),
+  logList : qs('log-list'),
+  explain : qs('explain-text'),
+  semMutex: qs('sem-mutex'),
+  semWrt  : qs('sem-wrt'),
+  semRc   : qs('sem-rc'),
+  semWc   : qs('sem-wc'),
+  semQl   : qs('sem-ql'),
+  sReading: qs('s-reading'),
+  sWriting: qs('s-writing'),
+  sWaitR  : qs('s-wait-r'),
+  sWaitW  : qs('s-wait-w'),
+  sDone   : qs('s-done'),
+  sMode   : qs('s-mode'),
+};
+
+/* ── LOGGING ──────────────────────────────────────────────────────────── */
+function log(msg, cls='log-system') {
+  const now  = new Date();
+  const time = `${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}.${String(now.getMilliseconds()).slice(0,2)}`;
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = `<span class="log-time">${time}</span><span class="log-msg ${cls}">${msg}</span>`;
+  dom.logList.prepend(entry);
+  // Keep log short
+  while (dom.logList.children.length > 60) dom.logList.lastChild.remove();
+}
+
+/* ── EXPLANATION PANEL ────────────────────────────────────────────────── */
+const explains = {
+  idle:        `<span class="highlight-g">IDLE</span> — No process is accessing the shared resource. Semaphores <b>wrt=1</b>, <b>mutex=1</b>.`,
+  readerEntry: (id, rc) => `<span class="highlight-b">Reader ${id}</span> acquires <b>mutex</b> → increments <b>readCount</b> to ${rc}. ${rc===1 ? '<br>First reader! Acquires <b>wrt</b> to block writers.' : '<br>Not first — wrt already held for readers.'}`,
+  readerExit:  (id, rc) => `<span class="highlight-b">Reader ${id}</span> done. Decrements <b>readCount</b> to ${rc}. ${rc===0 ? '<br>Last reader! Releases <b>wrt</b> — writers may proceed.' : ''}`,
+  writerEntry: (id) => `<span class="highlight-r">Writer ${id}</span> acquires <b>wrt</b> semaphore (set to 0 — locked). Exclusive access granted. No readers or writers may enter.`,
+  writerExit:  (id) => `<span class="highlight-r">Writer ${id}</span> releases <b>wrt</b> semaphore (set to 1 — unlocked). Resource is now available.`,
+  waiting:     (type,id) => `<span class="${type==='reader'?'highlight-b':'highlight-r'}">${type[0].toUpperCase()+type.slice(1)} ${id}</span> is <span class="highlight-a">waiting</span> — semaphore is locked. Process is blocked in the entry section.`,
+  modeChange:  (m) => `Mode changed to <span class="highlight-g">${m}</span>. Priority rules now apply to all new scheduling decisions.`,
+};
+
+function setExplain(html) {
+  dom.explain.style.opacity = '0';
+  setTimeout(() => { dom.explain.innerHTML = html; dom.explain.style.opacity = '1'; }, 150);
+}
+
+/* ── SEMAPHORE UI REFRESH ─────────────────────────────────────────────── */
+function refreshSemUI() {
+  const set = (el, val, isLock) => {
+    el.textContent = val;
+    el.className = 'sem-val ' + (isLock
+      ? (val === 0 ? 'sem-locked' : 'sem-unlocked')
+      : 'sem-count');
+  };
+  set(dom.semMutex, state.mutex, true);
+  set(dom.semWrt,   state.wrt,   true);
+  dom.semRc.textContent = state.readCount;
+  dom.semWc.textContent = state.writeCount;
+  dom.semQl.textContent = fifoQueue.length;
+}
+
+/* ── STATS REFRESH ────────────────────────────────────────────────────── */
+function refreshStats() {
+  dom.sReading.textContent = processes.filter(p=>p.status==='active'&&p.type==='reader').length;
+  dom.sWriting.textContent = processes.filter(p=>p.status==='active'&&p.type==='writer').length;
+  dom.sWaitR.textContent   = processes.filter(p=>p.status==='waiting'&&p.type==='reader').length;
+  dom.sWaitW.textContent   = processes.filter(p=>p.status==='waiting'&&p.type==='writer').length;
+  dom.sDone.textContent    = completed;
+  refreshSemUI();
+}
+
+/* ── RESOURCE BOX ─────────────────────────────────────────────────────── */
+function setResource(state) { // 'idle' | 'reading' | 'writing'
+  dom.resBox.className    = state;
+  dom.resIcon.className   = `db-icon ${state}`;
+  dom.resStatus.className = state;
+  dom.resStatus.textContent = state.toUpperCase();
+}
+
+/* ── PROCESS CHIP ─────────────────────────────────────────────────────── */
+function createChip(proc) {
+  const chip = document.createElement('div');
+  chip.className = `chip chip-${proc.type}`;
+  chip.id = `chip-${proc.id}`;
+  chip.innerHTML = `
+    <span class="chip-id">${proc.type[0].toUpperCase()}${proc.id}</span>
+    <span class="chip-status">idle</span>
+  `;
+  proc.elem = chip;
+  return chip;
+}
+
+function updateChipStatus(proc, status) {
+  proc.status = status;
+  const chip = proc.elem;
+  if (!chip) return;
+  chip.querySelector('.chip-status').textContent = status;
+  chip.className = `chip chip-${proc.type}` + (status==='active' ? ' active' : status==='waiting' ? ' waiting' : '');
+}
+
+/* Move chip DOM element to a target container */
+function moveChipTo(proc, container) {
+  if (proc.elem && proc.elem.parentNode) proc.elem.parentNode.removeChild(proc.elem);
+  if (container) container.appendChild(proc.elem);
+}
+
+/* ── ADD PROCESS ──────────────────────────────────────────────────────── */
+function addProcess(type) {
+  const id = ++pidCounter;
+  const proc = { id, type, status: 'idle', elem: null };
+  processes.push(proc);
+
+  const chip = createChip(proc);
+  if (type === 'reader') {
+    dom.rQueue.appendChild(chip);
+  } else {
+    dom.wQueue.appendChild(chip);
+  }
+
+  if (mode === 'fair') fifoQueue.push(proc);
+  log(`${type[0].toUpperCase()+type.slice(1)} ${id} created`, `log-${type}`);
+  refreshStats();
+}
+
+/* ── SPEED ────────────────────────────────────────────────────────────── */
+function updateSpeed(val) {
+  qs('speed-val').textContent = val + '×';
+  speedMs = Math.round(2200 / parseInt(val));
+  if (running && !paused) {
+    clearInterval(tickInterval);
+    tickInterval = setInterval(tick, speedMs);
+  }
+}
+
+/* ── MODE CHANGE ──────────────────────────────────────────────────────── */
+function changeMode() {
+  mode = qs('mode-select').value;
+  const labels = { reader: 'Reader Priority', writer: 'Writer Priority', fair: 'Fair (FIFO)' };
+  dom.sMode.textContent = labels[mode];
+  setExplain(explains.modeChange(labels[mode]));
+  log(`Mode → ${labels[mode]}`, 'log-system');
+
+  // Rebuild FIFO queue from current waiting processes
+  if (mode === 'fair') {
+    fifoQueue = processes.filter(p => p.status === 'waiting' || p.status === 'idle');
+  }
+}
+
+/* ── START / PAUSE / RESET ────────────────────────────────────────────── */
+function startSim() {
+  if (processes.length === 0) { addProcess('reader'); addProcess('reader'); addProcess('writer'); }
+  running = true; paused = false;
+  qs('btn-start').style.display  = 'none';
+  qs('btn-pause').style.display  = '';
+  tickInterval = setInterval(tick, speedMs);
+  log('Simulation started', 'log-system');
+  setExplain(explains.idle);
+}
+
+function togglePause() {
+  paused = !paused;
+  qs('btn-pause').textContent = paused ? '▶ Resume' : '⏸ Pause';
+  if (!paused) { clearInterval(tickInterval); tickInterval = setInterval(tick, speedMs); }
+  else clearInterval(tickInterval);
+  log(paused ? 'Simulation paused' : 'Simulation resumed', 'log-system');
+}
+
+function resetSim() {
+  clearInterval(tickInterval);
+  running = false; paused = false;
+  processes = []; pidCounter = 0; completed = 0;
+  fifoQueue = []; tickCount = 0;
+  state.mutex = 1; state.wrt = 1; state.readCount = 0; state.writeCount = 0; state.readMutex = 1; state.queue = 1;
+
+  dom.rQueue.innerHTML = '';
+  dom.wQueue.innerHTML = '';
+  dom.active.innerHTML = '';
+
+  setResource('idle');
+  refreshStats();
+  setExplain(explains.idle);
+  qs('btn-start').style.display = '';
+  qs('btn-pause').style.display = 'none';
+  qs('btn-pause').textContent = '⏸ Pause';
+  dom.logList.innerHTML = '';
+  log('Simulation reset', 'log-system');
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   TICK — Main simulation step called every `speedMs` ms
+   Each tick may:
+     1. Try to admit a waiting/idle process (based on mode + semaphore)
+     2. Advance active processes toward completion
+   ═══════════════════════════════════════════════════════════════════════ */
+function tick() {
+  tickCount++;
+
+  // ── Occasionally finish an active process ──────────────────────────
+  const active = processes.filter(p => p.status === 'active');
+  if (active.length > 0 && tickCount % 3 === 0) {
+    // Pick a random active process to finish (bias toward longer-running ones)
+    const victim = active[Math.floor(Math.random() * active.length)];
+    finishProcess(victim);
+    refreshStats();
+    return; // one action per tick for clarity
+  }
+
+  // ── Try to admit a new process ─────────────────────────────────────
+  switch (mode) {
+    case 'reader': tickReaderPriority(); break;
+    case 'writer': tickWriterPriority(); break;
+    case 'fair':   tickFair();           break;
+  }
+  refreshStats();
+}
+
+/* ── READER PRIORITY MODE ─────────────────────────────────────────────── */
+function tickReaderPriority() {
+  const waitingReaders = processes.filter(p => (p.status==='idle'||p.status==='waiting') && p.type==='reader');
+  const waitingWriters = processes.filter(p => (p.status==='idle'||p.status==='waiting') && p.type==='writer');
+
+  // Try a reader first
+  if (waitingReaders.length > 0) {
+    const r = waitingReaders[0];
+    if (tryAdmitReader(r)) return;
+  }
+  // Try a writer only if no readers active
+  if (waitingWriters.length > 0 && state.readCount === 0) {
+    const w = waitingWriters[0];
+    tryAdmitWriter(w);
+  }
+}
+
+/* ── WRITER PRIORITY MODE ─────────────────────────────────────────────── */
+function tickWriterPriority() {
+  const waitingReaders = processes.filter(p => (p.status==='idle'||p.status==='waiting') && p.type==='reader');
+  const waitingWriters = processes.filter(p => (p.status==='idle'||p.status==='waiting') && p.type==='writer');
+
+  // Prefer writers
+  if (waitingWriters.length > 0) {
+    const w = waitingWriters[0];
+    if (tryAdmitWriter(w)) return;
+    // Mark readers as waiting (blocked by incoming writers)
+    waitingReaders.forEach(r => {
+      if (r.status !== 'waiting') {
+        updateChipStatus(r, 'waiting');
+        moveChipTo(r, dom.rQueue);
+        setExplain(explains.waiting('reader', r.id));
+        log(`Reader ${r.id} waiting — writer priority blocks entry`, 'log-reader');
+      }
+    });
+  } else if (waitingReaders.length > 0) {
+    const r = waitingReaders[0];
+    tryAdmitReader(r);
+  }
+}
+
+/* ── FAIR / FIFO MODE ─────────────────────────────────────────────────── */
+function tickFair() {
+  // Find the first in the FIFO queue that is not active/done
+  const next = fifoQueue.find(p => p.status === 'idle' || p.status === 'waiting');
+  if (!next) return;
+
+  if (next.type === 'reader') {
+    tryAdmitReader(next);
+  } else {
+    // Writer must wait for all current readers to exit
+    if (state.readCount === 0) {
+      tryAdmitWriter(next);
+    } else {
+      if (next.status !== 'waiting') {
+        updateChipStatus(next, 'waiting');
+        moveChipTo(next, dom.wQueue);
+        setExplain(explains.waiting('writer', next.id));
+        log(`Writer ${next.id} waiting — readers still active`, 'log-writer');
+      }
+    }
+  }
+}
+
+/* ── SEMAPHORE OPERATIONS ─────────────────────────────────────────────── */
+/* Returns true if successfully admitted */
+function tryAdmitReader(proc) {
+  // Entry section:  wait(mutex); readCount++; if first → wait(wrt); signal(mutex)
+  if (state.mutex === 0) {
+    // mutex is locked — mark waiting
+    if (proc.status !== 'waiting') {
+      updateChipStatus(proc, 'waiting');
+      setExplain(explains.waiting('reader', proc.id));
+      log(`Reader ${proc.id} waiting on mutex`, 'log-reader');
+    }
+    return false;
+  }
+  if (state.readCount === 0 && state.wrt === 0) {
+    // wrt locked by a writer — block
+    if (proc.status !== 'waiting') {
+      updateChipStatus(proc, 'waiting');
+      setExplain(explains.waiting('reader', proc.id));
+      log(`Reader ${proc.id} waiting — wrt locked`, 'log-reader');
+    }
+    return false;
+  }
+
+  // Acquire mutex
+  state.mutex = 0;
+  state.readCount++;
+  if (state.readCount === 1) state.wrt = 0; // first reader blocks writers
+  state.mutex = 1;
+
+  admitProcess(proc, 'reading');
+  setExplain(explains.readerEntry(proc.id, state.readCount));
+  log(`Reader ${proc.id} started reading (readCount=${state.readCount})`, 'log-reader');
+  return true;
+}
+
+function tryAdmitWriter(proc) {
+  // Entry: wait(wrt)
+  if (state.wrt === 0 || state.readCount > 0) {
+    if (proc.status !== 'waiting') {
+      updateChipStatus(proc, 'waiting');
+      setExplain(explains.waiting('writer', proc.id));
+      log(`Writer ${proc.id} waiting — resource busy`, 'log-writer');
+    }
+    return false;
+  }
+
+  // Lock wrt
+  state.wrt = 0;
+
+  admitProcess(proc, 'writing');
+  setExplain(explains.writerEntry(proc.id));
+  log(`Writer ${proc.id} started writing`, 'log-writer');
+  return true;
+}
+
+/* Move a process to the critical section */
+function admitProcess(proc, action) {
+  updateChipStatus(proc, 'active');
+  moveChipTo(proc, dom.active);
+
+  // Remove from FIFO queue
+  fifoQueue = fifoQueue.filter(p => p !== proc);
+
+  setResource(action);
+}
+
+/* ── FINISH A PROCESS ─────────────────────────────────────────────────── */
+function finishProcess(proc) {
+  if (proc.type === 'reader') {
+    // Exit section: wait(mutex); readCount--; if last → signal(wrt); signal(mutex)
+    state.mutex = 0;
+    state.readCount--;
+    if (state.readCount === 0) state.wrt = 1; // last reader releases writers
+    state.mutex = 1;
+    setExplain(explains.readerExit(proc.id, state.readCount));
+    log(`Reader ${proc.id} finished reading (readCount=${state.readCount})`, 'log-reader');
+  } else {
+    // Exit: signal(wrt)
+    state.wrt = 1;
+    setExplain(explains.writerExit(proc.id));
+    log(`Writer ${proc.id} finished writing`, 'log-writer');
+  }
+
+  proc.status = 'done';
+  completed++;
+
+  // Animate chip out
+  if (proc.elem) {
+    proc.elem.style.transition = 'opacity .3s, transform .3s';
+    proc.elem.style.opacity    = '0';
+    proc.elem.style.transform  = 'scale(0.5)';
+    setTimeout(() => proc.elem && proc.elem.remove(), 350);
+  }
+
+  // Remove from processes list
+  processes = processes.filter(p => p !== proc);
+
+  // Update resource display
+  const stillActive = processes.filter(p => p.status === 'active');
+  if (stillActive.length === 0) {
+    setResource('idle');
+    setExplain(explains.idle);
+  } else if (stillActive.some(p => p.type === 'writer')) {
+    setResource('writing');
+  } else {
+    setResource('reading');
+  }
+}
+
+/* ── INITIALIZATION ───────────────────────────────────────────────────── */
+refreshStats();
+changeMode(); // set initial mode label
+setExplain(explains.idle);
+
+/* Pre-populate a few processes for visual interest */
+addProcess('reader');
+addProcess('reader');
+addProcess('writer');
+addProcess('reader');
+addProcess('writer');
+</script>
+</body>
+</html>
