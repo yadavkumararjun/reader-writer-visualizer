@@ -120,12 +120,14 @@
 
     .speed-wrap { display: flex; align-items: center; gap: 8px; }
     .speed-wrap label { color: var(--text-muted); font-size: .72rem; white-space: nowrap; }
-    input[type="range"] {
-  -webkit-appearance: none; /* for Chrome, Safari, Edge */
-  appearance: none;         /* standard property */
-}
+    input[type=range] {
+      -webkit-appearance: none; appearance: none;
+      width: 90px; height: 4px;
+      background: var(--border); border-radius: 2px; outline: none;
+    }
     input[type=range]::-webkit-slider-thumb {
-      -webkit-appearance: none; width: 14px; height: 14px;
+      -webkit-appearance: none; appearance: none;
+      width: 14px; height: 14px;
       border-radius: 50%; background: var(--blue); cursor: pointer;
       box-shadow: 0 0 8px var(--blue);
     }
@@ -605,7 +607,24 @@ function refreshSemUI() {
   set(dom.semWrt,   state.wrt,   true);
   dom.semRc.textContent = state.readCount;
   dom.semWc.textContent = state.writeCount;
-  dom.semQl.textContent = fifoQueue.length;
+  // Count ALL waiting/idle processes regardless of mode (not just fifoQueue which is Fair-only)
+  dom.semQl.textContent = processes.filter(p => p.status === 'waiting' || p.status === 'idle').length;
+}
+
+/**
+ * Visually flash mutex as locked (0) for `durationMs`, then restore to 1.
+ * Because JS is single-threaded, mutex is acquired and released in the same
+ * synchronous call, so the UI never naturally sees it as 0.  This function
+ * makes the state change visible for educational purposes.
+ */
+function flashMutex(durationMs = 280) {
+  state.mutex = 0;
+  refreshSemUI();
+  clearTimeout(flashMutex._timer);
+  flashMutex._timer = setTimeout(() => {
+    state.mutex = 1;
+    refreshSemUI();
+  }, durationMs);
 }
 
 /* ── STATS REFRESH ────────────────────────────────────────────────────── */
@@ -850,11 +869,10 @@ function tryAdmitReader(proc) {
     return false;
   }
 
-  // Acquire mutex
-  state.mutex = 0;
+  // Acquire mutex — flash UI so the lock/unlock is visible
   state.readCount++;
   if (state.readCount === 1) state.wrt = 0; // first reader blocks writers
-  state.mutex = 1;
+  flashMutex(300); // shows mutex=0 briefly, then restores to 1
 
   admitProcess(proc, 'reading');
   setExplain(explains.readerEntry(proc.id, state.readCount));
@@ -897,10 +915,9 @@ function admitProcess(proc, action) {
 function finishProcess(proc) {
   if (proc.type === 'reader') {
     // Exit section: wait(mutex); readCount--; if last → signal(wrt); signal(mutex)
-    state.mutex = 0;
     state.readCount--;
     if (state.readCount === 0) state.wrt = 1; // last reader releases writers
-    state.mutex = 1;
+    flashMutex(300); // show mutex briefly locked during exit
     setExplain(explains.readerExit(proc.id, state.readCount));
     log(`Reader ${proc.id} finished reading (readCount=${state.readCount})`, 'log-reader');
   } else {
